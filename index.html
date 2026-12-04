@@ -1233,7 +1233,7 @@ textarea:focus-visible {
       theme: "light",
       adminUser: "admin",
       adminPass: "1234",
-      cloudSyncUrl: "",
+      cloudSyncUrl: "https://quran-school-389f8-default-rtdb.firebaseio.com",
       students: [
         { id: 1, code: "1001", gender: "male", name: "عبدالله بن سعيد القحطاني", halqa: "حلقة الإمام نافع", level: "الجزء ١٥", progress: 85, status: "success", statusText: "ممتاز", attendance: "present", absentStreak: 0, hifz: 48, tajweed: 24, review: 25 },
         { id: 2, code: "1002", gender: "male", name: "عمر بن خالد اليامي", halqa: "حلقة الإمام عاصم", level: "الجزء ١٠", progress: 70, status: "success", statusText: "منتظم", attendance: "present", absentStreak: 0, hifz: 44, tajweed: 22, review: 23 },
@@ -1350,9 +1350,15 @@ textarea:focus-visible {
         if (!res.ok) throw new Error("HTTP " + res.status);
         const remote = await res.json();
         if (remote && typeof remote === "object") {
-          data = Object.assign(structuredClone(DEFAULT_DATA), remote);
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
-          render();
+          const merged = Object.assign(structuredClone(DEFAULT_DATA), remote);
+          merged.cloudSyncUrl = merged.cloudSyncUrl || DEFAULT_DATA.cloudSyncUrl;
+          const nextStr = JSON.stringify(merged);
+          const currStr = JSON.stringify(data);
+          if (nextStr !== currStr) {
+            data = merged;
+            try { localStorage.setItem(STORAGE_KEY, nextStr); } catch (_) {}
+            render();
+          }
           if (manual) showToast("تمت مزامنة البيانات من السحابة بنجاح", "success");
         }
       } catch (_) {
@@ -2800,8 +2806,17 @@ textarea:focus-visible {
       if (e.key === STORAGE_KEY) reloadFromStorageAndRender();
     });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") reloadFromStorageAndRender();
+      if (document.visibilityState === "visible") {
+        reloadFromStorageAndRender();
+        pullCloudIfEnabled(false);
+      }
     });
+    setInterval(() => {
+      const tag = document.activeElement?.tagName;
+      if (document.visibilityState === "visible" && !ui.modal && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+        pullCloudIfEnabled(false);
+      }
+    }, 25000);
     try {
       const syncCh = new BroadcastChannel("ali_quran_school_sync");
       syncCh.onmessage = () => reloadFromStorageAndRender();

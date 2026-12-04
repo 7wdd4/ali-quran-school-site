@@ -1080,7 +1080,7 @@ textarea:focus-visible {
       loginHadith: "«خَيْرُكُمْ مَنْ تَعَلَّمَ الْقُرْآنَ وَعَلَّمَهُ»",
       logoDataUri: DEFAULT_LOGO,
       theme: "light",
-      cloudSyncUrl: "",
+      cloudSyncUrl: "https://quran-school-389f8-default-rtdb.firebaseio.com",
       ownerPass: "owner1234"
     };
 
@@ -1155,13 +1155,24 @@ textarea:focus-visible {
       const endpoint = url.endsWith(".json") ? url : url.replace(/\/+$/, "") + "/schoolData.json";
       try {
         if (mode === "push") {
+          const brandPayload = {
+            schoolName: data.schoolName,
+            schoolSubtitle: data.schoolSubtitle,
+            welcomeVerse: data.welcomeVerse,
+            welcomeVerseRef: data.welcomeVerseRef,
+            loginHadith: data.loginHadith,
+            logoDataUri: data.logoDataUri,
+            theme: data.theme,
+            cloudSyncUrl: data.cloudSyncUrl,
+            ownerPass: data.ownerPass
+          };
           const res = await fetch(endpoint, {
-            method: "PUT",
+            method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(data)
+            body: JSON.stringify(brandPayload)
           });
           if (!res.ok) throw new Error();
-          showToast("تم رفع الهوية والبيانات إلى السحابة بنجاح", "success");
+          showToast("تم حفظ الهوية ومزامنتها سحابياً للجميع", "success");
         } else {
           const res = await fetch(endpoint);
           if (!res.ok) throw new Error();
@@ -1361,6 +1372,7 @@ textarea:focus-visible {
     }
 
     render();
+    syncCloud("pull");
   </script>
 </body>
 </html>

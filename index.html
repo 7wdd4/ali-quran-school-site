@@ -2791,6 +2791,22 @@ textarea:focus-visible {
       }
     }
 
+    function reloadFromStorageAndRender() {
+      data = loadData();
+      render();
+    }
+
+    window.addEventListener("storage", (e) => {
+      if (e.key === STORAGE_KEY) reloadFromStorageAndRender();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reloadFromStorageAndRender();
+    });
+    try {
+      const syncCh = new BroadcastChannel("ali_quran_school_sync");
+      syncCh.onmessage = () => reloadFromStorageAndRender();
+    } catch (_) {}
+
     render();
     pullCloudIfEnabled(false);
   </script>

@@ -1117,11 +1117,32 @@ textarea:focus-visible {
       setTimeout(() => el.remove(), 3200);
     }
 
+    let dashSyncCh = null;
+    try { dashSyncCh = new BroadcastChannel("ali_quran_school_sync"); } catch (_) {}
+
     function saveData() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        const latestRaw = localStorage.getItem(STORAGE_KEY);
+        const latest = latestRaw ? JSON.parse(latestRaw) : {};
+        const merged = Object.assign({}, latest, {
+          schoolName: data.schoolName,
+          schoolSubtitle: data.schoolSubtitle,
+          welcomeVerse: data.welcomeVerse,
+          welcomeVerseRef: data.welcomeVerseRef,
+          loginHadith: data.loginHadith,
+          logoDataUri: data.logoDataUri,
+          theme: data.theme,
+          cloudSyncUrl: data.cloudSyncUrl,
+          ownerPass: data.ownerPass
+        });
+        data = Object.assign(structuredClone(DEFAULT_BRAND), merged);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+        if (dashSyncCh) dashSyncCh.postMessage({ type: "updated", ts: Date.now() });
       } catch (_) {
         showToast("تعذر الحفظ المحلي", "error");
+      }
+      if ((data.cloudSyncUrl || "").trim().startsWith("https://")) {
+        syncCloud("push");
       }
     }
 
@@ -1332,6 +1353,7 @@ textarea:focus-visible {
 
       document.getElementById("btnResetAll").addEventListener("click", () => {
         try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+        if (dashSyncCh) dashSyncCh.postMessage({ type: "reset", ts: Date.now() });
         data = structuredClone(DEFAULT_BRAND);
         render();
         showToast("تمت إعادة الضبط الافتراضي بنجاح", "success");

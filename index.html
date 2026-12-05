@@ -1316,53 +1316,93 @@ textarea:focus-visible {
     }
 
     function loadData() {
+      let base = structuredClone(DEFAULT_DATA);
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return Object.assign(structuredClone(DEFAULT_DATA), JSON.parse(raw));
+        if (raw) base = Object.assign(base, JSON.parse(raw));
       } catch (_) {}
-      return structuredClone(DEFAULT_DATA);
+      try {
+        const rawB = localStorage.getItem("ali_quran_brand_v4");
+        if (rawB) Object.assign(base, JSON.parse(rawB));
+      } catch (_) {}
+      return base;
     }
 
     let data = loadData();
 
-    async function pushCloudIfEnabled() {
-      const url = (data.cloudSyncUrl || "").trim();
-      if (!url || !url.startsWith("https://")) return;
+    const BRAND_STORAGE_KEY = "ali_quran_brand_v4";
+    const BRAND_KEYS = ["schoolName", "schoolSubtitle", "welcomeVerse", "welcomeVerseRef", "loginHadith", "logoDataUri", "ownerPass"];
+
+    function getBaseCloudUrl() {
+      const raw = (data.cloudSyncUrl || DEFAULT_DATA.cloudSyncUrl || "").trim();
+      return raw.replace(/\/schoolData\.json$/i, "").replace(/\/+$/, "");
+    }
+
+    function applyLocalBrandOverlay(target) {
       try {
-        const endpoint = url.endsWith(".json") ? url : url.replace(/\/+$/, "") + "/schoolData.json";
-        await fetch(endpoint, {
+        const rawB = localStorage.getItem(BRAND_STORAGE_KEY);
+        if (rawB) {
+          const b = JSON.parse(rawB);
+          BRAND_KEYS.forEach(k => { if (b[k] !== undefined && b[k] !== "") target[k] = b[k]; });
+        }
+      } catch (_) {}
+      return target;
+    }
+
+    async function pushCloudIfEnabled() {
+      const base = getBaseCloudUrl();
+      if (!base.startsWith("https://")) return;
+      try {
+        const recordsPayload = Object.assign({}, data);
+        BRAND_KEYS.forEach(k => delete recordsPayload[k]);
+        await fetch(base + "/schoolData/records.json", {
           method: "PUT",
+          cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data)
+          body: JSON.stringify(recordsPayload)
         });
       } catch (_) {}
     }
 
     async function pullCloudIfEnabled(manual = false) {
-      const url = (data.cloudSyncUrl || "").trim();
-      if (!url || !url.startsWith("https://")) {
-        if (manual) showToast("أدخل رابط قاعدة بيانات سحابية يبدأ بـ https:// أولاً", "error");
-        return;
-      }
+      const base = getBaseCloudUrl();
+      if (!base.startsWith("https://")) return;
+      const ts = Date.now();
       try {
-        const endpoint = url.endsWith(".json") ? url : url.replace(/\/+$/, "") + "/schoolData.json";
-        const res = await fetch(endpoint);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const remote = await res.json();
-        if (remote && typeof remote === "object") {
-          const merged = Object.assign(structuredClone(DEFAULT_DATA), remote);
-          merged.cloudSyncUrl = merged.cloudSyncUrl || DEFAULT_DATA.cloudSyncUrl;
-          const nextStr = JSON.stringify(merged);
-          const currStr = JSON.stringify(data);
-          if (nextStr !== currStr) {
-            data = merged;
-            try { localStorage.setItem(STORAGE_KEY, nextStr); } catch (_) {}
-            render();
-          }
-          if (manual) showToast("تمت مزامنة البيانات من السحابة بنجاح", "success");
+        const [brandRes, recRes] = await Promise.all([
+          fetch(base + "/schoolData/brand.json?t=" + ts, { cache: "no-store" }),
+          fetch(base + "/schoolData/records.json?t=" + ts, { cache: "no-store" })
+        ]);
+        const remoteBrand = brandRes.ok ? await brandRes.json() : null;
+        const remoteRec = recRes.ok ? await recRes.json() : null;
+
+        const merged = structuredClone(data);
+        let changed = false;
+
+        if (remoteRec && typeof remoteRec === "object") {
+          Object.keys(remoteRec).forEach(k => {
+            if (!BRAND_KEYS.includes(k)) merged[k] = remoteRec[k];
+          });
         }
+        if (remoteBrand && typeof remoteBrand === "object") {
+          BRAND_KEYS.forEach(k => {
+            if (remoteBrand[k] !== undefined) merged[k] = remoteBrand[k];
+          });
+          try { localStorage.setItem(BRAND_STORAGE_KEY, JSON.stringify(remoteBrand)); } catch (_) {}
+        }
+
+        merged.cloudSyncUrl = merged.cloudSyncUrl || DEFAULT_DATA.cloudSyncUrl;
+        const nextStr = JSON.stringify(merged);
+        if (nextStr !== JSON.stringify(data)) {
+          changed = true;
+          data = merged;
+          try { localStorage.setItem(STORAGE_KEY, nextStr); } catch (_) {}
+          render();
+        }
+        if (manual && !changed) showToast("البيانات محدّثة بالكامل", "success");
+        else if (manual) showToast("تم تحديث البيانات والهوية من السحابة", "success");
       } catch (_) {
-        if (manual) showToast("تعذر الاتصال بالرابط السحابي، تأكد من الرابط وصلاحيات القراءة", "error");
+        if (manual) showToast("تعذر الاتصال بالسحابة حالياً", "error");
       }
     }
 
@@ -2803,7 +2843,7 @@ textarea:focus-visible {
     }
 
     window.addEventListener("storage", (e) => {
-      if (e.key === STORAGE_KEY) reloadFromStorageAndRender();
+      if (e.key === STORAGE_KEY || e.key === BRAND_STORAGE_KEY) reloadFromStorageAndRender();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
@@ -2816,7 +2856,7 @@ textarea:focus-visible {
       if (document.visibilityState === "visible" && !ui.modal && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
         pullCloudIfEnabled(false);
       }
-    }, 25000);
+    }, 8000);
     try {
       const syncCh = new BroadcastChannel("ali_quran_school_sync");
       syncCh.onmessage = () => reloadFromStorageAndRender();
